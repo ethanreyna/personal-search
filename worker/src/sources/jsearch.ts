@@ -32,7 +32,17 @@ export async function fetchJSearch(env: Env, p: SearchParams): Promise<RawListin
       'X-RapidAPI-Host': 'jsearch.p.rapidapi.com',
     },
   });
-  if (!res.ok) throw new Error(`jsearch ${res.status}`);
+  if (!res.ok) {
+    // RapidAPI explains the failure in the body (not subscribed, quota used up, bad key).
+    const text = await res.text().catch(() => '');
+    let reason: string = text;
+    try {
+      reason = JSON.parse(text).message ?? text;
+    } catch {
+      /* not JSON */
+    }
+    throw new Error(`jsearch ${res.status}${reason ? `: ${String(reason).slice(0, 200)}` : ''}`);
+  }
   const data: any = await res.json();
   return (data.data ?? []).map((r: any) => ({
     source: 'jsearch',
