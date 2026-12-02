@@ -1,3 +1,4 @@
+import { sourceFetch } from './trace';
 import type { Env, RawListing, SearchParams } from './types';
 import { shortLocation } from './query';
 
@@ -18,7 +19,7 @@ export async function fetchFederal(env: Env, p: SearchParams): Promise<RawListin
     params.set('Radius', '50');
   }
 
-  const res = await fetch(`https://data.usajobs.gov/api/Search?${params}`, {
+  const res = await sourceFetch(`https://data.usajobs.gov/api/Search?${params}`, {
     headers: {
       Host: 'data.usajobs.gov',
       'User-Agent': env.FEDERAL_API_EMAIL,

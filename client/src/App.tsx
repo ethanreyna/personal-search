@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import type { Listing, SearchForm } from './types';
 import ListingCard from './ListingCard';
+import { ActivityPopover, Spinner, applyEvent, newActivity, type Activity, type SearchEvent } from './SearchActivity';
 
 const STATUS_TABS: Array<{ key: string; label: string }> = [
   { key: 'new', label: 'New' },
@@ -77,6 +78,9 @@ export default function App() {
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [activity, setActivity] = useState<Activity | null>(null);
+  const [showActivity, setShowActivity] = useState(false);
+  const closeActivity = useCallback(() => setShowActivity(false), []);
 
   useEffect(() => {
     try {
@@ -160,31 +164,68 @@ export default function App() {
     setSearching(true);
     setError(null);
     setInfo(null);
+    const params = {
+      keywords: form.keywords,
+      location: form.location || undefined,
+      remoteOnly: form.remoteOnly,
+      postedWithinDays: form.postedWithinDays,
+      limit: form.limit,
+    };
+    let act = newActivity(params);
+    setActivity(act);
     try {
       const res = await fetch('/api/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          keywords: form.keywords,
-          location: form.location || undefined,
-          remoteOnly: form.remoteOnly,
-          postedWithinDays: form.postedWithinDays,
-          limit: form.limit,
-        }),
+        body: JSON.stringify(params),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || `Search failed (${res.status})`);
-      const counts = Object.entries(data.counts ?? {}).map(([k, v]) => `${k} ${v}`).join(', ');
-      const errors = Object.entries(data.errors ?? {}).map(([k, v]) => `${k}: ${v}`).join('; ');
+      if (!res.ok || !res.body) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `Search failed (${res.status})`);
+      }
+
+      // One JSON event per line, as each source answers.
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let done: Extract<SearchEvent, { t: 'done' }> | null = null;
+      let failure: string | null = null;
+      for (;;) {
+        const { value, done: ended } = await reader.read();
+        if (value) buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = ended ? '' : lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          let e: SearchEvent;
+          try {
+            e = JSON.parse(line);
+          } catch {
+            continue;
+          }
+          if (e.t === 'done') done = e;
+          if (e.t === 'error') failure = e.message;
+          act = applyEvent(act, e);
+          setActivity(act);
+        }
+        if (ended) break;
+      }
+      if (failure) throw new Error(failure);
+      if (!done) throw new Error('The search stopped before finishing');
+
+      const counts = Object.entries(done.counts ?? {}).map(([k, v]) => `${k} ${v}`).join(', ');
+      const errors = Object.entries(done.errors ?? {}).map(([k, v]) => `${k}: ${v}`).join('; ');
       setInfo(
-        `Fetched ${data.processed} results (${counts || 'none'}).` +
+        `Fetched ${done.processed} results (${counts || 'none'}).` +
           (errors ? ` Failed: ${errors}.` : '') +
           ` Filters below are applied to what's shown.`
       );
       setStatus('new');
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Search failed');
+      const message = err instanceof Error ? err.message : 'Search failed';
+      setError(message);
+      setActivity((a) => (a && a.phase !== 'failed' ? { ...a, phase: 'failed', message } : a));
     } finally {
       setSearching(false);
     }
@@ -220,9 +261,30 @@ export default function App() {
             value={form.keywords}
             onChange={(e) => update('keywords', e.target.value)}
           />
-          <button type="submit" className="active" disabled={searching || !form.keywords.trim()}>
-            {searching ? 'Searching… (1–3 min)' : 'Search all sources'}
-          </button>
+          <div className="act-anchor">
+            <div className="split">
+              <button type="submit" className="active" disabled={searching || !form.keywords.trim()}>
+                {searching ? (
+                  <>
+                    <Spinner /> Searching…
+                  </>
+                ) : (
+                  'Search all sources'
+                )}
+              </button>
+              <button
+                type="button"
+                className="active act-toggle"
+                onClick={() => setShowActivity((v) => !v)}
+                disabled={!activity}
+                aria-expanded={showActivity}
+                title="See what's being searched and what comes back"
+              >
+                ▾
+              </button>
+            </div>
+            {showActivity && activity && <ActivityPopover activity={activity} onClose={closeActivity} />}
+          </div>
         </div>
         <div className="row">
           <input

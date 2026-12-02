@@ -1,3 +1,4 @@
+import { sourceFetch } from './trace';
 import type { Env, RawListing, SearchParams } from './types';
 import { shortLocation, withinDays } from './query';
 import { parseSalary } from '../signals';
@@ -6,7 +7,7 @@ import { parseSalary } from '../signals';
 export async function fetchJooble(env: Env, p: SearchParams): Promise<RawListing[]> {
   if (!env.JOOBLE_API_KEY) return [];
   const location = p.remoteOnly ? 'Remote' : shortLocation(p.location) ?? 'United States';
-  const res = await fetch(`https://jooble.org/api/${encodeURIComponent(env.JOOBLE_API_KEY)}`, {
+  const res = await sourceFetch(`https://jooble.org/api/${encodeURIComponent(env.JOOBLE_API_KEY)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

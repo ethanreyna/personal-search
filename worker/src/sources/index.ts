@@ -9,6 +9,7 @@ import { fetchFederal } from './federal';
 import { searchLinkedIn } from './linkedin';
 import { fetchBoards, parseBoards, type BoardResult } from './boards';
 import { paramsFromCriteria } from './query';
+import { withTrace, type SearchEvent } from './trace';
 
 /** Every source, for the Profile page's on/off switches. `configured` is false when its key isn't set. */
 export function sourceCatalog(env: Env): Array<{ name: string; label: string; configured: boolean; note?: string }> {
@@ -37,6 +38,8 @@ export interface SearchOptions {
   disabled?: string[];
   /** Employer boards to read, as "kind:name". */
   boards?: string[];
+  /** Receives each request, response and per-source result as it happens. */
+  onEvent?: (e: SearchEvent) => void;
 }
 
 export interface SearchOutcome {
@@ -77,7 +80,33 @@ export async function searchSources(env: Env, p: SearchParams, opts: SearchOptio
     },
   ].filter((s) => s.enabled && !off.has(s.name));
 
-  const settled = await Promise.allSettled(runs.map((s) => s.run()));
+  const emit = opts.onEvent;
+  const secrets = [env.ADZUNA_APP_ID, env.ADZUNA_APP_KEY, env.RAPIDAPI_KEY, env.APIFY_TOKEN, env.JOOBLE_API_KEY, env.FEDERAL_API_KEY, env.FEDERAL_API_EMAIL]
+    .filter((v): v is string => !!v);
+  emit?.({ t: 'start', params: { ...p }, sources: runs.map((s) => s.name) });
+
+  const settled = await Promise.allSettled(
+    runs.map(async (s) => {
+      if (!emit) return s.run();
+      const started = Date.now();
+      try {
+        const rows = await withTrace({ source: s.name, emit, secrets }, s.run);
+        emit({
+          t: 'source',
+          source: s.name,
+          ok: true,
+          count: rows.length,
+          ms: Date.now() - started,
+          sample: rows.slice(0, 8).map((r) => ({ title: r.title, company: r.company, location: r.location })),
+        });
+        return rows;
+      } catch (err) {
+        const error = err instanceof Error ? err.message : String(err);
+        emit({ t: 'source', source: s.name, ok: false, count: 0, ms: Date.now() - started, error, sample: [] });
+        throw err;
+      }
+    })
+  );
   settled.forEach((r, i) => {
     const name = runs[i].name;
     if (r.status === 'fulfilled') {

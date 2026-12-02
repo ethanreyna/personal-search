@@ -1,3 +1,4 @@
+import { sourceFetch } from './trace';
 import type { RawListing, SearchParams } from './types';
 import { keywordTokens, matchesKeywords, withinDays } from './query';
 import { decodeEntities } from '../signals';
@@ -31,7 +32,7 @@ export interface BoardResult {
 const remoteText = (s: string) => /\bremote\b/i.test(s);
 
 async function getJson(url: string): Promise<any> {
-  const res = await fetch(url, { headers: { Accept: 'application/json' } });
+  const res = await sourceFetch(url, { headers: { Accept: 'application/json' } });
   if (!res.ok) throw new Error(`${res.status}`);
   return res.json();
 }

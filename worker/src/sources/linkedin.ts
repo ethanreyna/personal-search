@@ -1,3 +1,4 @@
+import { sourceFetch } from './trace';
 import type { Env, RawListing, SearchParams } from './types';
 
 const DEFAULT_ACTOR = 'curious_coder~linkedin-jobs-scraper';
@@ -51,7 +52,7 @@ export async function searchLinkedIn(env: Env, p: SearchParams): Promise<RawList
   const limit = Math.min(Math.max(p.limit ?? 50, 10), 200);
   const searchUrl = buildSearchUrl(p);
 
-  const res = await fetch(
+  const res = await sourceFetch(
     `https://api.apify.com/v2/acts/${actor}/run-sync-get-dataset-items?timeout=280&clean=true`,
     {
       method: 'POST',

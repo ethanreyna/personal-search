@@ -1,3 +1,4 @@
+import { sourceFetch } from './trace';
 import type { RawListing, SearchParams } from './types';
 import { keywordTokens, matchesKeywords, withinDays } from './query';
 
@@ -5,7 +6,7 @@ import { keywordTokens, matchesKeywords, withinDays } from './query';
 // are also checked against the keywords.
 export async function fetchRemotive(p: SearchParams): Promise<RawListing[]> {
   const tokens = keywordTokens(p.keywords);
-  const res = await fetch(`https://remotive.com/api/remote-jobs?search=${encodeURIComponent(p.keywords)}`);
+  const res = await sourceFetch(`https://remotive.com/api/remote-jobs?search=${encodeURIComponent(p.keywords)}`);
   if (!res.ok) throw new Error(`remotive ${res.status}`);
   const data: any = await res.json();
   return ((data.jobs ?? []) as any[])

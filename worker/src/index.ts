@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import type { Env, ProfileDocument, SearchParams } from './sources/types';
 import { fetchAllSources, searchSources, sourceCatalog } from './sources';
+import type { SearchEvent } from './sources/trace';
 import { checkPosting, checkSome, closeExpired, closeMissingBoardPostings } from './liveness';
 import { findPosterEmail } from './contact';
 import { draftOutreach } from './draft';
@@ -219,23 +220,53 @@ app.post('/api/search', async (c) => {
   const body = await c.req.json<SearchParams>();
   if (!body.keywords?.trim()) return c.json({ error: 'keywords required' }, 400);
 
-  const startedAt = new Date().toISOString();
-  const criteria = getCriteria(user);
-  const result = await searchSources(
-    c.env,
-    { ...body, keywords: body.keywords.trim(), titles: undefined },
-    { disabled: criteria.disabledSources, boards: criteria.boards }
-  );
-  for (const l of result.listings) {
-    await upsertListing(c.env.DB, user.id, l, criteria);
-  }
-  await backfillDerived(c.env.DB);
-  await markDuplicates(c.env.DB, user.id);
-  await closeMissingBoardPostings(c.env.DB, user.id, result.boardResults);
-  await recordSyncRun(c.env.DB, user.id, startedAt, new Date().toISOString(), result.ok, result.failed, result.listings.length);
+  // The response is a stream of JSON lines (one SearchEvent each), so the
+  // dashboard can show each request and result as it comes in.
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+  const writer = writable.getWriter();
+  const encoder = new TextEncoder();
+  let open = true;
+  const send = (e: SearchEvent) => {
+    if (!open) return;
+    writer.write(encoder.encode(JSON.stringify(e) + '\n')).catch(() => {
+      open = false; // the page went away; keep saving results anyway
+    });
+  };
+  // Keeps the connection from idling out during the slow LinkedIn run.
+  const ping = setInterval(() => send({ t: 'ping' }), 15_000);
 
-  const summary = { processed: result.listings.length, counts: result.counts, errors: result.errors };
-  return c.json(summary, result.ok.length === 0 ? 502 : 200);
+  const work = (async () => {
+    try {
+      const startedAt = new Date().toISOString();
+      const criteria = getCriteria(user);
+      const result = await searchSources(
+        c.env,
+        { ...body, keywords: body.keywords.trim(), titles: undefined },
+        { disabled: criteria.disabledSources, boards: criteria.boards, onEvent: send }
+      );
+      send({ t: 'saving', count: result.listings.length });
+      for (const l of result.listings) {
+        await upsertListing(c.env.DB, user.id, l, criteria);
+      }
+      await backfillDerived(c.env.DB);
+      await markDuplicates(c.env.DB, user.id);
+      await closeMissingBoardPostings(c.env.DB, user.id, result.boardResults);
+      await recordSyncRun(c.env.DB, user.id, startedAt, new Date().toISOString(), result.ok, result.failed, result.listings.length);
+      if (result.ok.length === 0) send({ t: 'error', message: 'Every source failed' });
+      send({ t: 'done', processed: result.listings.length, counts: result.counts, errors: result.errors });
+    } catch (err) {
+      send({ t: 'error', message: errorText(err) });
+    } finally {
+      clearInterval(ping);
+      open = false;
+      await writer.close().catch(() => {});
+    }
+  })();
+  c.executionCtx.waitUntil(work);
+
+  return new Response(readable, {
+    headers: { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
+  });
 });
 
 app.post('/api/listings/:id/contact', async (c) => {

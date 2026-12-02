@@ -1,3 +1,4 @@
+import { sourceFetch } from './trace';
 import type { Env, RawListing, SearchParams } from './types';
 import { shortLocation } from './query';
 
@@ -25,7 +26,7 @@ export async function fetchJSearch(env: Env, p: SearchParams): Promise<RawListin
   });
   if (p.remoteOnly) qs.set('remote_jobs_only', 'true');
 
-  const res = await fetch(`https://jsearch.p.rapidapi.com/search?${qs.toString()}`, {
+  const res = await sourceFetch(`https://jsearch.p.rapidapi.com/search?${qs.toString()}`, {
     headers: {
       'X-RapidAPI-Key': env.RAPIDAPI_KEY,
       'X-RapidAPI-Host': 'jsearch.p.rapidapi.com',

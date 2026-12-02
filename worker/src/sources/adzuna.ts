@@ -1,3 +1,4 @@
+import { sourceFetch } from './trace';
 import type { Env, RawListing, SearchParams } from './types';
 import { shortLocation } from './query';
 
@@ -22,7 +23,7 @@ export async function fetchAdzuna(env: Env, p: SearchParams): Promise<RawListing
     if (s.where) params.set('where', s.where);
     if (p.postedWithinDays) params.set('max_days_old', String(p.postedWithinDays));
 
-    const res = await fetch(`https://api.adzuna.com/v1/api/jobs/us/search/1?${params.toString()}`);
+    const res = await sourceFetch(`https://api.adzuna.com/v1/api/jobs/us/search/1?${params.toString()}`);
     if (!res.ok) throw new Error(`adzuna ${res.status}`);
     const data: any = await res.json();
     for (const r of data.results ?? []) {

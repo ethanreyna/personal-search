@@ -1,3 +1,4 @@
+import { sourceFetch } from './trace';
 import type { RawListing, SearchParams } from './types';
 import { keywordTokens, matchesKeywords, withinDays } from './query';
 
@@ -5,7 +6,7 @@ import { keywordTokens, matchesKeywords, withinDays } from './query';
 // API side; results are matched on keywords here.
 export async function fetchArbeitnow(p: SearchParams): Promise<RawListing[]> {
   const tokens = keywordTokens(p.keywords);
-  const res = await fetch('https://www.arbeitnow.com/api/job-board-api');
+  const res = await sourceFetch('https://www.arbeitnow.com/api/job-board-api');
   if (!res.ok) throw new Error(`arbeitnow ${res.status}`);
   const data: any = await res.json();
   return ((data.data ?? []) as any[])

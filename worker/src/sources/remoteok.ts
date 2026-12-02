@@ -1,10 +1,11 @@
+import { sourceFetch } from './trace';
 import type { RawListing, SearchParams } from './types';
 import { keywordTokens, matchesKeywords, withinDays } from './query';
 
 // The feed has no search, so it's fetched whole and matched on keywords here.
 export async function fetchRemoteOk(p: SearchParams): Promise<RawListing[]> {
   const tokens = keywordTokens(p.keywords);
-  const res = await fetch('https://remoteok.com/api', {
+  const res = await sourceFetch('https://remoteok.com/api', {
     headers: { 'User-Agent': 'personal-search-app (contact form on site)' },
   });
   if (!res.ok) throw new Error(`remoteok ${res.status}`);
