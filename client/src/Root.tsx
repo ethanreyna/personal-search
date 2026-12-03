@@ -6,11 +6,13 @@ import App from './App';
 import Digest from './Digest';
 import Personalize from './Personalize';
 import Profile from './Profile';
+import WorkLog from './WorkLog';
 
 const PAGES = [
   ['digest', 'Digest'],
   ['listings', 'Listings'],
   ['personalize', 'Personalize'],
+  ['log', 'TWC log'],
   ['profile', 'Profile'],
 ] as const;
 type Page = (typeof PAGES)[number][0];
@@ -61,7 +63,7 @@ export default function Root() {
         </div>
       </nav>
       <div className="wrap">
-        {(!me.hasDocument || !me.hasCriteria) && page !== 'profile' && (
+        {(!me.hasDocument || !me.hasCriteria) && page !== 'profile' && page !== 'log' && (
           <p className="banner">
             {!me.hasDocument && !me.hasCriteria
               ? 'Set up your profile document and criteria to get tailored PDFs, letters and match scores.'
@@ -74,6 +76,7 @@ export default function Root() {
         {page === 'digest' && <Digest />}
         {page === 'listings' && <App />}
         {page === 'personalize' && <Personalize hasDocument={me.hasDocument} />}
+        {page === 'log' && <WorkLog />}
         {page === 'profile' && <Profile onSaved={refresh} />}
       </div>
     </>

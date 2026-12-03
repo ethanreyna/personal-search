@@ -9,6 +9,23 @@ import { draftOutreach } from './draft';
 import { tailorDocument } from './document';
 import { writeLetter } from './letter';
 import { parseWordList } from './experience';
+import {
+  cleanActivity,
+  cleanCompany,
+  cleanSettings,
+  deleteActivity,
+  deleteCompany,
+  getSettings,
+  listActivities,
+  listCompanies,
+  logAppliedListing,
+  restoreLog,
+  saveSettings,
+  upsertActivities,
+  upsertCompanies,
+  type WorkActivity,
+  type WorkCompany,
+} from './worklog';
 import { importProfilePdf, MAX_PDF_BYTES } from './profile-import';
 import { cleanCriteria, cleanDocument } from './profile';
 import {
@@ -311,7 +328,64 @@ app.put('/api/listings/:id/draft', async (c) => {
 
 app.post('/api/listings/:id/status', async (c) => {
   const body = await c.req.json<{ status: string }>();
-  await setListingStatus(c.env.DB, c.get('user').id, c.req.param('id'), body.status);
+  const userId = c.get('user').id;
+  await setListingStatus(c.env.DB, userId, c.req.param('id'), body.status);
+  // Applying from the dashboard counts toward the TWC work search log.
+  if (body.status === 'applied') await logAppliedListing(c.env.DB, userId, c.req.param('id'));
+  return c.json({ ok: true });
+});
+
+// TWC work search log. Emails are parsed in the browser; only the finished rows come here.
+app.get('/api/log', async (c) => {
+  const userId = c.get('user').id;
+  const [settings, activities, companies] = await Promise.all([
+    getSettings(c.env.DB, userId),
+    listActivities(c.env.DB, userId),
+    listCompanies(c.env.DB, userId),
+  ]);
+  return c.json({ settings, activities, companies });
+});
+
+app.put('/api/log/settings', async (c) => {
+  const settings = cleanSettings(await c.req.json());
+  await saveSettings(c.env.DB, c.get('user').id, settings);
+  return c.json(settings);
+});
+
+app.post('/api/log/activities', async (c) => {
+  const body = await c.req.json<{ activities?: unknown[] }>();
+  const rows = (body.activities ?? []).map(cleanActivity).filter((a): a is WorkActivity => !!a);
+  if (rows.length > 2000) return c.json({ error: 'Too many rows in one request' }, 400);
+  await upsertActivities(c.env.DB, c.get('user').id, rows);
+  return c.json({ saved: rows.length });
+});
+
+app.delete('/api/log/activities/:id', async (c) => {
+  await deleteActivity(c.env.DB, c.get('user').id, c.req.param('id'));
+  return c.json({ ok: true });
+});
+
+app.put('/api/log/companies', async (c) => {
+  const body = await c.req.json<{ companies?: unknown[] }>();
+  const rows = (body.companies ?? []).map(cleanCompany).filter((x): x is WorkCompany => !!x);
+  await upsertCompanies(c.env.DB, c.get('user').id, rows);
+  return c.json({ saved: rows.length });
+});
+
+app.delete('/api/log/companies/:name', async (c) => {
+  await deleteCompany(c.env.DB, c.get('user').id, c.req.param('name'));
+  return c.json({ ok: true });
+});
+
+// Replaces the whole log with a JSON backup made on the Export tab.
+app.post('/api/log/restore', async (c) => {
+  const body = await c.req.json<{ settings?: unknown; activities?: unknown[]; companies?: unknown[] }>();
+  if (!Array.isArray(body.activities)) return c.json({ error: 'That file is not a log backup' }, 400);
+  await restoreLog(c.env.DB, c.get('user').id, {
+    settings: cleanSettings(body.settings),
+    activities: body.activities.map(cleanActivity).filter((a): a is WorkActivity => !!a),
+    companies: (body.companies ?? []).map(cleanCompany).filter((x): x is WorkCompany => !!x),
+  });
   return c.json({ ok: true });
 });
 
