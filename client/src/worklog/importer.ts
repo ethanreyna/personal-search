@@ -57,15 +57,24 @@ export function processMessages(
 
     if (c.kind === 'application') {
       // The same application often confirms twice (the board and the employer); log it once.
-      const twin = [...rows.values()].find(
-        (a) =>
-          a.status !== 'rejected' &&
-          a.employer &&
-          companyKey(a.employer) === companyKey(c.employer) &&
-          (!c.jobTitle || !a.jobTitle || a.jobTitle.toLowerCase() === c.jobTitle.toLowerCase()) &&
-          Math.abs(Date.parse(a.date) - Date.parse(date)) <= 3 * 86400_000
-      );
+      const days = (a: Activity) => Math.abs(Date.parse(a.date) - Date.parse(date)) / 86400_000;
+      const sameEmployer = (a: Activity) => a.status !== 'rejected' && !!a.employer && companyKey(a.employer) === companyKey(c.employer);
+      const twin =
+        // A listing marked Applied on the dashboard: titles are often worded differently in the email.
+        [...rows.values()].find((a) => a.source === 'listing' && a.sourceMessageIds.length === 0 && sameEmployer(a) && days(a) <= 14) ??
+        [...rows.values()].find(
+          (a) =>
+            sameEmployer(a) &&
+            (!c.jobTitle || !a.jobTitle || a.jobTitle.toLowerCase() === c.jobTitle.toLowerCase()) &&
+            days(a) <= 3
+        );
       if (twin) {
+        if (twin.source === 'listing' && twin.sourceMessageIds.length === 0) {
+          // The confirmation email says when you actually applied.
+          twin.date = date;
+          twin.evidence = evidence(m);
+          if (twin.status === 'needs-review' && twin.employer && twin.jobTitle) twin.status = 'confirmed';
+        }
         twin.sourceMessageIds = [...twin.sourceMessageIds, m.messageId];
         if (!twin.jobTitle && c.jobTitle) twin.jobTitle = c.jobTitle;
         changed.add(twin.id);

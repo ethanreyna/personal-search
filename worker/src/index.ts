@@ -19,6 +19,7 @@ import {
   listActivities,
   listCompanies,
   logAppliedListing,
+  unlogListing,
   restoreLog,
   saveSettings,
   upsertActivities,
@@ -332,6 +333,7 @@ app.post('/api/listings/:id/status', async (c) => {
   await setListingStatus(c.env.DB, userId, c.req.param('id'), body.status);
   // Applying from the dashboard counts toward the TWC work search log.
   if (body.status === 'applied') await logAppliedListing(c.env.DB, userId, c.req.param('id'));
+  else await unlogListing(c.env.DB, userId, c.req.param('id'));
   return c.json({ ok: true });
 });
 

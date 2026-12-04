@@ -228,6 +228,17 @@ export function texasToday(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date());
 }
 
+/**
+ * Un-marking a listing (a mis-click on Applied) removes the row it added, unless
+ * an email import has since merged a confirmation into it.
+ */
+export async function unlogListing(db: D1Database, userId: number, listingId: string): Promise<void> {
+  await db
+    .prepare(`DELETE FROM work_activities WHERE id = ? AND user_id = ? AND source = 'listing' AND source_message_ids = '[]'`)
+    .bind(`${userId}:listing:${listingId}`, userId)
+    .run();
+}
+
 /** Marking a listing Applied adds it to the log once, with the address from the address book if there is one. */
 export async function logAppliedListing(db: D1Database, userId: number, listingId: string): Promise<void> {
   const listing = await db

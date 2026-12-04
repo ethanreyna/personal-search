@@ -106,6 +106,27 @@ describe('more cases', () => {
     expect(summary).toMatchObject({ applications: 1, merged: 1 });
   });
 
+  it('a confirmation merges into a listing marked Applied and fixes its date', () => {
+    const listingRow = {
+      id: '1:listing:x',
+      date: '2026-12-01',
+      employer: 'Oxy',
+      jobTitle: 'Full-Stack Software Engineer (University Relations)',
+      method: 'online' as const,
+      result: 'Submitted application',
+      source: 'listing' as const,
+      sourceMessageIds: [],
+      status: 'needs-review' as const,
+    };
+    const m = msg('', 'oxy@myworkday.com', 'Thank you for applying with us!', {
+      date: '2026-12-02T18:00:00Z',
+      body: 'Thank you for your interest in the Software Engineer position.',
+    });
+    const { changed, summary } = processMessages([m], [listingRow], []);
+    expect(summary).toMatchObject({ applications: 0, merged: 1 });
+    expect(changed[0]).toMatchObject({ id: '1:listing:x', date: '2026-12-02', status: 'confirmed', jobTitle: listingRow.jobTitle });
+  });
+
   it('sent mail about a role becomes a contact for review', () => {
     const c = classify(
       msg('Ethan', 'me@example.com', 'Following up on the Frontend Engineer role', {
