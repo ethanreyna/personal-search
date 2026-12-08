@@ -27,7 +27,8 @@ import {
   type WorkActivity,
   type WorkCompany,
 } from './worklog';
-import { cleanAttempt, listAttempts, saveAttempt } from './practice';
+import { cleanAttempt, deleteProblem, getAttemptCode, listAttempts, listProblems, saveAttempt, saveProblem, saveReview } from './practice';
+import { generateProblem, reviewAttempt, type GenerateRequest } from './practice-ai';
 import { importProfilePdf, MAX_PDF_BYTES } from './profile-import';
 import { cleanCriteria, cleanDocument } from './profile';
 import {
@@ -347,6 +348,66 @@ app.post('/api/practice/attempts', async (c) => {
   const attempt = cleanAttempt(await c.req.json());
   if (!attempt) return c.json({ error: 'Missing problem, language, code or test counts' }, 400);
   return c.json(await saveAttempt(c.env.DB, c.get('user').id, attempt));
+});
+
+// Problems Claude wrote for this account. Drafts come back unsaved: the browser
+// runs the reference solution against the tests and saves the problem only if all pass.
+app.get('/api/practice/problems', async (c) => c.json(await listProblems(c.env.DB, c.get('user').id)));
+
+app.post('/api/practice/problems/generate', async (c) => {
+  const body = await c.req.json<Partial<GenerateRequest>>();
+  const difficulty = body.difficulty === 'easy' || body.difficulty === 'hard' ? body.difficulty : 'medium';
+  const topic = typeof body.topic === 'string' && body.topic.trim() ? body.topic.trim().slice(0, 60) : 'Arrays & hashing';
+  try {
+    const problem = await generateProblem(c.env, {
+      kind: body.kind === 'sql' ? 'sql' : 'function',
+      topic,
+      difficulty,
+      focus: typeof body.focus === 'string' ? body.focus.slice(0, 300) : undefined,
+      avoid: Array.isArray(body.avoid) ? body.avoid.map(String).slice(0, 200) : undefined,
+      previousFailure: typeof body.previousFailure === 'string' ? body.previousFailure.slice(0, 2000) : undefined,
+    });
+    return c.json(problem);
+  } catch (err) {
+    return c.json({ error: errorText(err) }, 502);
+  }
+});
+
+app.post('/api/practice/problems', async (c) => {
+  try {
+    await saveProblem(c.env.DB, c.get('user').id, await c.req.json());
+    return c.json({ ok: true });
+  } catch (err) {
+    return c.json({ error: errorText(err) }, 400);
+  }
+});
+
+app.delete('/api/practice/problems/:id', async (c) => {
+  await deleteProblem(c.env.DB, c.get('user').id, c.req.param('id'));
+  return c.json({ ok: true });
+});
+
+// Claude's review of one submitted attempt, saved with it.
+app.post('/api/practice/attempts/:id/review', async (c) => {
+  const userId = c.get('user').id;
+  const attempt = await getAttemptCode(c.env.DB, userId, c.req.param('id'));
+  if (!attempt) return c.json({ error: 'not found' }, 404);
+  const body = await c.req.json<{ title?: string; prompt?: string; passed?: number; total?: number; failures?: unknown[] }>();
+  try {
+    const review = await reviewAttempt(c.env, {
+      title: String(body.title ?? '').slice(0, 200),
+      prompt: String(body.prompt ?? '').slice(0, 8000),
+      language: attempt.language,
+      code: attempt.code,
+      passed: Number(body.passed) || 0,
+      total: Number(body.total) || 0,
+      failures: Array.isArray(body.failures) ? body.failures.slice(0, 3) : [],
+    });
+    await saveReview(c.env.DB, userId, c.req.param('id'), review);
+    return c.json(review);
+  } catch (err) {
+    return c.json({ error: errorText(err) }, 502);
+  }
 });
 
 // TWC work search log. Emails are parsed in the browser; only the finished rows come here.
