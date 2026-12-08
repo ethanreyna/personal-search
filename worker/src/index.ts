@@ -27,6 +27,7 @@ import {
   type WorkActivity,
   type WorkCompany,
 } from './worklog';
+import { cleanAttempt, listAttempts, saveAttempt } from './practice';
 import { importProfilePdf, MAX_PDF_BYTES } from './profile-import';
 import { cleanCriteria, cleanDocument } from './profile';
 import {
@@ -335,6 +336,17 @@ app.post('/api/listings/:id/status', async (c) => {
   if (body.status === 'applied') await logAppliedListing(c.env.DB, userId, c.req.param('id'));
   else await unlogListing(c.env.DB, userId, c.req.param('id'));
   return c.json({ ok: true });
+});
+
+// Practice: code runs in the browser; submitted attempts are kept here.
+app.get('/api/practice/attempts', async (c) => {
+  return c.json(await listAttempts(c.env.DB, c.get('user').id, c.req.query('problem') || undefined));
+});
+
+app.post('/api/practice/attempts', async (c) => {
+  const attempt = cleanAttempt(await c.req.json());
+  if (!attempt) return c.json({ error: 'Missing problem, language, code or test counts' }, 400);
+  return c.json(await saveAttempt(c.env.DB, c.get('user').id, attempt));
 });
 
 // TWC work search log. Emails are parsed in the browser; only the finished rows come here.

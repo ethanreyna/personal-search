@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { api, watchSession } from './api';
 import type { Me } from './types';
 import Landing from './Landing';
@@ -8,10 +8,14 @@ import Personalize from './Personalize';
 import Profile from './Profile';
 import WorkLog from './WorkLog';
 
+// The editor and runner are only downloaded when the Practice tab is opened.
+const Practice = lazy(() => import('./Practice'));
+
 const PAGES = [
   ['digest', 'Digest'],
   ['listings', 'Listings'],
   ['personalize', 'Personalize'],
+  ['practice', 'Practice'],
   ['log', 'TWC log'],
   ['profile', 'Profile'],
 ] as const;
@@ -63,7 +67,7 @@ export default function Root() {
         </div>
       </nav>
       <div className="wrap">
-        {(!me.hasDocument || !me.hasCriteria) && page !== 'profile' && page !== 'log' && (
+        {(!me.hasDocument || !me.hasCriteria) && page !== 'profile' && page !== 'log' && page !== 'practice' && (
           <p className="banner">
             {!me.hasDocument && !me.hasCriteria
               ? 'Set up your profile document and criteria to get tailored PDFs, letters and match scores.'
@@ -76,6 +80,11 @@ export default function Root() {
         {page === 'digest' && <Digest />}
         {page === 'listings' && <App />}
         {page === 'personalize' && <Personalize hasDocument={me.hasDocument} />}
+        {page === 'practice' && (
+          <Suspense fallback={<p>Loading…</p>}>
+            <Practice />
+          </Suspense>
+        )}
         {page === 'log' && <WorkLog />}
         {page === 'profile' && <Profile onSaved={refresh} />}
       </div>
