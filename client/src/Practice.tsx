@@ -3,8 +3,9 @@ import { api } from './api';
 import { Spinner } from './SearchActivity';
 import Editor from './practice/Editor';
 import { PROBLEMS, TOPICS } from './practice/problems';
-import { runCode, starterCode } from './practice/run';
-import type { Language, Problem, RunOutcome, TestResult } from './practice/types';
+import { languagesFor, runCode, starterCode, warmPython } from './practice/run';
+import type { FunctionProblem, Language, Problem, RunOutcome, SqlProblem, SqlResult, TestResult } from './practice/types';
+import { isSql } from './practice/types';
 import { texasDate } from './worklog/weeks';
 
 interface Attempt {
@@ -18,11 +19,6 @@ interface Attempt {
   ms: number | null;
   createdAt: string;
 }
-
-const LANGS: Array<[Language, string]> = [
-  ['javascript', 'JavaScript'],
-  ['typescript', 'TypeScript'],
-];
 
 const store = {
   get(k: string): string | null {
@@ -93,8 +89,92 @@ const show = (v: unknown) => {
   }
 };
 
-function argsText(p: Problem, args: unknown[]) {
+function argsText(p: FunctionProblem, args: unknown[]) {
   return p.params.map((x, i) => `${x.name} = ${show(args[i])}`).join(', ');
+}
+
+function ResultTable({ result, caption }: { result: SqlResult; caption?: string }) {
+  return (
+    <div className="sql-table-wrap">
+      {caption && <div className="muted small">{caption}</div>}
+      <table className="sql-table">
+        <thead>
+          <tr>
+            {result.columns.map((c, i) => (
+              <th key={i}>{c}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {result.rows.map((r, i) => (
+            <tr key={i}>
+              {r.map((v, j) => (
+                <td key={j} className={v === null ? 'muted' : ''}>
+                  {v === null ? 'NULL' : String(v)}
+                </td>
+              ))}
+            </tr>
+          ))}
+          {result.rows.length === 0 && (
+            <tr>
+              <td colSpan={Math.max(1, result.columns.length)} className="muted">
+                (no rows)
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** The tables and the first dataset, so the query can be written against real rows. */
+function SqlExample({ p }: { p: SqlProblem }) {
+  const data = p.tests.find((t) => !t.hidden)!;
+  return (
+    <div className="examples">
+      {p.tables.map((t) => (
+        <ResultTable
+          key={t.name}
+          caption={`${t.name} (${t.columns.map((c) => `${c.name} ${c.type}`).join(', ')})`}
+          result={{ columns: t.columns.map((c) => c.name), rows: data.data[t.name] ?? [] }}
+        />
+      ))}
+      <ResultTable caption={`Expected result${p.ordered ? ', in this order' : ' (any row order)'}`} result={data.expected} />
+    </div>
+  );
+}
+
+/** Input, expected and actual for one test, for either kind of problem. */
+function TestDetail({ p, r }: { p: Problem; r: TestResult }) {
+  if (isSql(p)) {
+    return (
+      <div className="sql-detail">
+        <ResultTable caption="Expected" result={r.expected as SqlResult} />
+        {r.error ? <pre className="error-box">{r.error}</pre> : r.actual ? <ResultTable caption="Your query returned" result={r.actual as SqlResult} /> : null}
+      </div>
+    );
+  }
+  return (
+    <pre>
+      <span className="muted">Input: </span>
+      {argsText(p, r.args)}
+      {'\n'}
+      <span className="muted">Expected: </span>
+      {show(r.expected)}
+      {'\n'}
+      <span className="muted">Got: </span>
+      {r.error ? <span className="error">{r.error}</span> : show(r.actual)}
+      {r.logs.length > 0 && (
+        <>
+          {'\n'}
+          <span className="muted">Output:</span>
+          {'\n'}
+          {r.logs.join('\n')}
+        </>
+      )}
+    </pre>
+  );
 }
 
 export default function Practice() {
@@ -189,7 +269,11 @@ export default function Practice() {
 }
 
 function ProblemView({ problem, solved, onSubmitted }: { problem: Problem; solved: boolean; onSubmitted: () => void }) {
-  const [language, setLanguage] = useState<Language>(() => (store.get('practice:language') as Language) || 'javascript');
+  const langs = languagesFor(problem);
+  const [language, setLanguage] = useState<Language>(() => {
+    const saved = store.get('practice:language') as Language | null;
+    return langs.some(([k]) => k === saved) ? saved! : langs[0][0];
+  });
   const [code, setCode] = useState(() => store.get(draftKey(problem.id, language)) ?? starterCode(problem, language));
   const [running, setRunning] = useState<'run' | 'submit' | null>(null);
   const [outcome, setOutcome] = useState<(RunOutcome & { kind: 'run' | 'submit' }) | null>(null);
@@ -198,6 +282,12 @@ function ProblemView({ problem, solved, onSubmitted }: { problem: Problem; solve
   const [showSolution, setShowSolution] = useState(false);
   const [history, setHistory] = useState<Attempt[]>([]);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+
+  // Start Python loading as soon as it's picked, not on the first run.
+  useEffect(() => {
+    if (language === 'python') warmPython();
+  }, [language]);
   const codeRef = useRef(code);
   codeRef.current = code;
 
@@ -213,7 +303,7 @@ function ProblemView({ problem, solved, onSubmitted }: { problem: Problem; solve
 
   const switchLanguage = (lang: Language) => {
     setLanguage(lang);
-    store.set('practice:language', lang);
+    if (lang !== 'sql') store.set('practice:language', lang);
     setCode(store.get(draftKey(problem.id, lang)) ?? starterCode(problem, lang));
     setOutcome(null);
   };
@@ -232,7 +322,11 @@ function ProblemView({ problem, solved, onSubmitted }: { problem: Problem; solve
     setLive([]);
     setSaveError(null);
     const source = codeRef.current;
-    const out = await runCode(problem, source, language, kind === 'submit' ? 'all' : 'visible', (r) => setLive((x) => [...x, r]));
+    const out = await runCode(problem, source, language, kind === 'submit' ? 'all' : 'visible', {
+      onResult: (r) => setLive((x) => [...x, r]),
+      onStatus: setStatus,
+    });
+    setStatus(null);
     setOutcome({ ...out, kind });
     setRunning(null);
     if (kind === 'submit') {
@@ -254,7 +348,6 @@ function ProblemView({ problem, solved, onSubmitted }: { problem: Problem; solve
   const expectedCount = outcome?.kind === 'submit' || running === 'submit' ? problem.tests.length : problem.tests.filter((t) => !t.hidden).length;
   const passedCount = results.filter((r) => r.passed).length;
   const allPassed = !!outcome && !outcome.error && passedCount === expectedCount;
-  const examples = problem.tests.filter((t) => !t.hidden).slice(0, 2);
 
   return (
     <section className="practice-problem panel" id="practice-problem">
@@ -269,21 +362,28 @@ function ProblemView({ problem, solved, onSubmitted }: { problem: Problem; solve
       <div className="prose">
         <Prose text={problem.prompt} />
       </div>
-      <div className="examples">
-        {examples.map((t, i) => (
-          <pre key={i}>
-            <span className="muted">Input: </span>
-            {argsText(problem, t.args)}
-            {'\n'}
-            <span className="muted">Output: </span>
-            {show(t.expected)}
-          </pre>
-        ))}
-      </div>
+      {isSql(problem) ? (
+        <SqlExample p={problem} />
+      ) : (
+        <div className="examples">
+          {problem.tests
+            .filter((t) => !t.hidden)
+            .slice(0, 2)
+            .map((t, i) => (
+              <pre key={i}>
+                <span className="muted">Input: </span>
+                {argsText(problem, t.args)}
+                {'\n'}
+                <span className="muted">Output: </span>
+                {show(t.expected)}
+              </pre>
+            ))}
+        </div>
+      )}
 
       <div className="row-edit editor-bar">
         <select value={language} onChange={(e) => switchLanguage(e.target.value as Language)}>
-          {LANGS.map(([k, label]) => (
+          {langs.map(([k, label]) => (
             <option key={k} value={k}>
               {label}
             </option>
@@ -338,14 +438,19 @@ function ProblemView({ problem, solved, onSubmitted }: { problem: Problem; solve
           ))}
         </ol>
       )}
-      {showSolution && <pre className="solution">{problem.solution}</pre>}
+      {showSolution && (
+        <>
+          {language === 'python' && <p className="muted small">The reference solution is in JavaScript; the approach carries over.</p>}
+          <pre className="solution">{problem.solution}</pre>
+        </>
+      )}
 
       {(running || outcome) && (
         <div className={`results ${allPassed ? 'pass' : outcome ? 'fail' : ''}`}>
           <div className="results-head">
             <strong>
               {running
-                ? `${results.length} of ${expectedCount} tests run…`
+                ? status ?? `${results.length} of ${expectedCount} tests run…`
                 : outcome?.error && !outcome.results.length
                   ? 'Didn\'t run'
                   : `${passedCount} of ${expectedCount} passed`}
@@ -360,28 +465,11 @@ function ProblemView({ problem, solved, onSubmitted }: { problem: Problem; solve
               <li key={r.index} className={r.passed ? 'pass' : 'fail'}>
                 <details open={!r.passed}>
                   <summary>
-                    {r.passed ? '✓' : '✕'} Test {r.index + 1}
+                    {r.passed ? '✓' : '✕'} {isSql(problem) ? 'Dataset' : 'Test'} {r.index + 1}
                     {r.hidden && <span className="muted"> (hidden)</span>}
                     <span className="muted small"> · {r.ms < 1 ? '<1' : Math.round(r.ms)} ms</span>
                   </summary>
-                  <pre>
-                    <span className="muted">Input: </span>
-                    {argsText(problem, r.args)}
-                    {'\n'}
-                    <span className="muted">Expected: </span>
-                    {show(r.expected)}
-                    {'\n'}
-                    <span className="muted">Got: </span>
-                    {r.error ? <span className="error">{r.error}</span> : show(r.actual)}
-                    {r.logs.length > 0 && (
-                      <>
-                        {'\n'}
-                        <span className="muted">Console:</span>
-                        {'\n'}
-                        {r.logs.join('\n')}
-                      </>
-                    )}
-                  </pre>
+                  <TestDetail p={problem} r={r} />
                 </details>
               </li>
             ))}

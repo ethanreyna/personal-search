@@ -1,6 +1,7 @@
 // The built-in problem set. Every reference solution is run against its own
 // tests in problems.test.ts, so a broken problem fails the build's tests.
-import type { Problem } from './types';
+import type { FunctionProblem, Problem } from './types';
+import { SQL_PROBLEMS } from './sqlProblems';
 
 export const TOPICS = [
   'Arrays & hashing',
@@ -14,9 +15,10 @@ export const TOPICS = [
   'Dynamic programming',
   'Strings',
   'Practical JS',
+  'SQL',
 ] as const;
 
-export const PROBLEMS: Problem[] = [
+export const FUNCTION_PROBLEMS: FunctionProblem[] = [
   // Arrays & hashing
   {
     id: 'pair-with-sum',
@@ -986,3 +988,6 @@ export const PROBLEMS: Problem[] = [
 }`,
   },
 ];
+
+/** Everything on the Practice page: function problems, then SQL. */
+export const PROBLEMS: Problem[] = [...FUNCTION_PROBLEMS, ...SQL_PROBLEMS];

@@ -4,6 +4,8 @@ import { keymap } from '@codemirror/view';
 import { EditorState } from '@codemirror/state';
 import { indentWithTab } from '@codemirror/commands';
 import { javascript } from '@codemirror/lang-javascript';
+import { python } from '@codemirror/lang-python';
+import { SQLite, sql } from '@codemirror/lang-sql';
 import { oneDark } from '@codemirror/theme-one-dark';
 import type { Language } from './types';
 
@@ -33,7 +35,7 @@ export default function Editor({ value, language, onChange, onRun }: Props) {
             { key: 'Mod-Enter', run: () => (handlers.current.onRun(), true) },
             indentWithTab,
           ]),
-          javascript({ typescript: language === 'typescript' }),
+          language === 'python' ? python() : language === 'sql' ? sql({ dialect: SQLite }) : javascript({ typescript: language === 'typescript' }),
           oneDark,
           EditorView.lineWrapping,
           EditorView.updateListener.of((u) => {

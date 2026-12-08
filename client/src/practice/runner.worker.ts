@@ -1,11 +1,11 @@
 // Runs submitted code away from the page. It has no DOM access and the page
 // terminates it if it runs too long (an infinite loop, say).
 import { loadSolution, runTest } from './check';
-import type { Problem, TestCase } from './types';
+import type { FunctionProblem, TestCase } from './types';
 
 export interface RunRequest {
   code: string;
-  problem: Pick<Problem, 'fn' | 'params' | 'returns' | 'compare'>;
+  problem: Pick<FunctionProblem, 'fn' | 'params' | 'returns' | 'compare'>;
   tests: Array<TestCase & { index: number }>;
 }
 

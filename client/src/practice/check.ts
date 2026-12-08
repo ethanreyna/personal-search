@@ -1,6 +1,6 @@
 // Shared by the in-browser runner and the unit tests: builds inputs, loads a
 // solution, and compares what it returns with what's expected.
-import type { Compare, Problem, TestCase, TestResult, ValueType } from './types';
+import type { Compare, FunctionProblem, TestCase, TestResult, ValueType } from './types';
 
 export class ListNode {
   constructor(
@@ -98,7 +98,7 @@ export function loadSolution(code: string, fn: string): (...args: unknown[]) => 
 /** Runs one test, capturing console output through `log`. */
 export function runTest(
   f: (...args: unknown[]) => unknown,
-  problem: Pick<Problem, 'params' | 'returns' | 'compare'>,
+  problem: Pick<FunctionProblem, 'params' | 'returns' | 'compare'>,
   test: TestCase,
   index: number,
   logs: string[] = []

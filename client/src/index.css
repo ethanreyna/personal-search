@@ -414,3 +414,8 @@ button.mini { padding: 1px 7px; font-size: 0.72rem; margin-left: 6px; }
   .practice { grid-template-columns: 1fr; }
   .practice-list { position: static; max-height: 320px; }
 }
+.sql-table-wrap { display: flex; flex-direction: column; gap: 3px; overflow-x: auto; }
+.sql-table { border-collapse: collapse; font-size: 0.78rem; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.sql-table th, .sql-table td { border: 1px solid var(--border); padding: 3px 8px; text-align: left; white-space: nowrap; }
+.sql-table th { background: var(--bg); color: var(--muted); font-weight: 600; }
+.sql-detail { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
