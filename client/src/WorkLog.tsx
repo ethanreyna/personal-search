@@ -166,6 +166,11 @@ function ActivityRow({
           {a.status === 'rejected' && <span className="chip">Not counted</span>}
         </span>
         <span className="log-actions">
+          {/interview/i.test(a.result) && (
+            <a className="mini-link" href={prepLink(a)} title="Practice interview questions for this job">
+              Prep
+            </a>
+          )}
           <button className="mini" onClick={() => setEditing(true)}>
             Edit
           </button>
@@ -179,6 +184,13 @@ function ActivityRow({
       {a.employerAddress && <div className="muted small log-address">{a.employerAddress}</div>}
     </li>
   );
+}
+
+/** Interview prep for an activity: from its listing when it has one, else (or if it's gone) from the title and employer. */
+function prepLink(a: Activity): string {
+  const q: Record<string, string> = { title: a.jobTitle || 'Interview', company: a.employer };
+  if (a.listingId) q.listing = a.listingId;
+  return `#/practice/interview?${new URLSearchParams(q)}`;
 }
 
 function Weeks({ data, onSave, onDelete, onSaveCompany }: { data: LogData; onSave: SaveRows; onDelete: (id: string) => void; onSaveCompany: SaveCompany }) {

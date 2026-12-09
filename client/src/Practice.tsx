@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { Spinner } from './SearchActivity';
 import Editor from './practice/Editor';
@@ -8,6 +8,39 @@ import { generateProblem, type GenerateStage } from './practice/generate';
 import type { Difficulty, FunctionProblem, Language, Problem, RunOutcome, SqlProblem, SqlResult, TestResult } from './practice/types';
 import { isSql } from './practice/types';
 import { texasDate } from './worklog/weeks';
+
+const Interview = lazy(() => import('./practice/Interview'));
+
+const modeFromHash = () => (window.location.hash.startsWith('#/practice/interview') ? 'interview' : 'coding');
+
+/** Coding problems, or interview questions for a job (#/practice/interview). */
+export default function Practice() {
+  const [mode, setMode] = useState(modeFromHash);
+  useEffect(() => {
+    const onHash = () => setMode(modeFromHash());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  return (
+    <>
+      <div className="tabs">
+        <a className={`tab-link ${mode === 'coding' ? 'active' : ''}`} href="#/practice">
+          Coding
+        </a>
+        <a className={`tab-link ${mode === 'interview' ? 'active' : ''}`} href="#/practice/interview">
+          Interview questions
+        </a>
+      </div>
+      {mode === 'coding' ? (
+        <Coding />
+      ) : (
+        <Suspense fallback={<p>Loading…</p>}>
+          <Interview />
+        </Suspense>
+      )}
+    </>
+  );
+}
 
 interface Attempt {
   id: string;
@@ -330,7 +363,7 @@ function TestDetail({ p, r }: { p: Problem; r: TestResult }) {
   );
 }
 
-export default function Practice() {
+function Coding() {
   const [attempts, setAttempts] = useState<Attempt[]>([]);
   const [topic, setTopic] = useState('');
   const [difficulty, setDifficulty] = useState('');

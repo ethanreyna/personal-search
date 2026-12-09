@@ -22,7 +22,8 @@ const PAGES = [
 type Page = (typeof PAGES)[number][0];
 
 const pageFromHash = (): Page => {
-  const h = window.location.hash.replace(/^#\/?/, '');
+  // Pages can have a sub-path or query after the name, like #/practice/interview?set=…
+  const h = window.location.hash.replace(/^#\/?/, '').split(/[/?]/)[0];
   return (PAGES.find(([k]) => k === h)?.[0] ?? 'listings') as Page;
 };
 

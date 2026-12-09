@@ -29,6 +29,8 @@ import {
 } from './worklog';
 import { cleanAttempt, deleteProblem, getAttemptCode, listAttempts, listProblems, saveAttempt, saveProblem, saveReview } from './practice';
 import { generateProblem, reviewAttempt, type GenerateRequest } from './practice-ai';
+import { answerFeedback, generateQuestionSet } from './interview-ai';
+import { deleteAnswer, deleteSet, getAnswer, getSet, listAnswers, listSets, saveAnswer, saveFeedback, saveSet, setForListing } from './interview';
 import { importProfilePdf, MAX_PDF_BYTES } from './profile-import';
 import { cleanCriteria, cleanDocument } from './profile';
 import {
@@ -408,6 +410,111 @@ app.post('/api/practice/attempts/:id/review', async (c) => {
   } catch (err) {
     return c.json({ error: errorText(err) }, 502);
   }
+});
+
+// Interview prep: question sets per job and typed answers with feedback.
+app.get('/api/interview/sets', async (c) => c.json(await listSets(c.env.DB, c.get('user').id)));
+
+app.get('/api/interview/sets/:id', async (c) => {
+  const userId = c.get('user').id;
+  const set = await getSet(c.env.DB, userId, c.req.param('id'));
+  if (!set) return c.json({ error: 'not found' }, 404);
+  return c.json({ ...set, answers: await listAnswers(c.env.DB, userId, set.id) });
+});
+
+// Makes a set from a listing, a Personalize item, or a typed title/company/posting.
+// For a listing that already has one, returns it unless redo is set.
+app.post('/api/interview/sets', async (c) => {
+  const user = c.get('user');
+  const body = await c.req.json<{ listingId?: string; personalizationId?: number; title?: string; company?: string; description?: string; redo?: boolean }>();
+  let job: { title: string; company: string; description: string };
+  let listingId: string | null = null;
+  if (body.listingId) {
+    const existing = body.redo ? null : await setForListing(c.env.DB, user.id, body.listingId);
+    if (existing) return c.json({ id: existing, existing: true });
+    const row = await getListing(c.env.DB, user.id, body.listingId);
+    if (!row) return c.json({ error: 'Listing not found' }, 404);
+    listingId = row.id;
+    job = { title: row.title ?? '', company: row.company ?? '', description: row.description ?? '' };
+  } else if (body.personalizationId) {
+    const row = await getPersonalization(c.env.DB, user.id, Number(body.personalizationId));
+    if (!row) return c.json({ error: 'Not found' }, 404);
+    job = { title: row.title, company: row.company ?? '', description: row.description ?? '' };
+  } else {
+    job = {
+      title: String(body.title ?? '').trim().slice(0, 200),
+      company: String(body.company ?? '').trim().slice(0, 200),
+      description: String(body.description ?? '').trim().slice(0, 20000),
+    };
+    if (!job.title) return c.json({ error: 'Give at least a job title' }, 400);
+  }
+  try {
+    const set = await generateQuestionSet(c.env, job, getDocumentSource(user), savedCriteria(user)?.titles ?? []);
+    const id = await saveSet(c.env.DB, user.id, { ...job, listingId, set });
+    return c.json({ id, existing: false });
+  } catch (err) {
+    return c.json({ error: errorText(err) }, 502);
+  }
+});
+
+app.delete('/api/interview/sets/:id', async (c) => {
+  await deleteSet(c.env.DB, c.get('user').id, c.req.param('id'));
+  return c.json({ ok: true });
+});
+
+// Saving an answer is separate from asking for feedback, so a failed Claude call never loses it.
+app.post('/api/interview/sets/:id/answers', async (c) => {
+  const userId = c.get('user').id;
+  const set = await getSet(c.env.DB, userId, c.req.param('id'));
+  if (!set) return c.json({ error: 'not found' }, 404);
+  const body = await c.req.json<{ questionId?: string; question?: string; answer?: string; mode?: string; seconds?: number }>();
+  const answer = String(body.answer ?? '').trim();
+  const question = String(body.question ?? '').trim();
+  if (!answer || !question || !body.questionId) return c.json({ error: 'Missing question or answer' }, 400);
+  const seconds = Number(body.seconds);
+  return c.json(
+    await saveAnswer(c.env.DB, userId, set.id, {
+      questionId: String(body.questionId),
+      question,
+      answer,
+      mode: body.mode === 'mock' ? 'mock' : 'practice',
+      seconds: Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds) : null,
+    })
+  );
+});
+
+app.post('/api/interview/answers/:id/feedback', async (c) => {
+  const user = c.get('user');
+  const answer = await getAnswer(c.env.DB, user.id, c.req.param('id'));
+  if (!answer) return c.json({ error: 'not found' }, 404);
+  const set = await getSet(c.env.DB, user.id, answer.setId);
+  if (!set) return c.json({ error: 'not found' }, 404);
+  // Follow-ups are stored as "<question id>-f"; they inherit the parent's category.
+  const parent = set.set.questions.find((q) => q.id === answer.questionId.replace(/-f$/, ''));
+  const isFollowUp = answer.questionId.endsWith('-f');
+  try {
+    const feedback = await answerFeedback(
+      c.env,
+      {
+        job: { title: set.title, company: set.company, description: set.description },
+        question: answer.question,
+        points: isFollowUp ? [] : (parent?.points ?? []),
+        category: parent?.category ?? 'technical',
+        answer: answer.answer,
+        seconds: answer.seconds,
+      },
+      getDocumentSource(user)
+    );
+    await saveFeedback(c.env.DB, user.id, answer.id, feedback);
+    return c.json(feedback);
+  } catch (err) {
+    return c.json({ error: errorText(err) }, 502);
+  }
+});
+
+app.delete('/api/interview/answers/:id', async (c) => {
+  await deleteAnswer(c.env.DB, c.get('user').id, c.req.param('id'));
+  return c.json({ ok: true });
 });
 
 // TWC work search log. Emails are parsed in the browser; only the finished rows come here.

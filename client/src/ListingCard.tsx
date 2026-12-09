@@ -275,6 +275,11 @@ export default function ListingCard({ listing: initial, onStatus }: Props) {
           </button>
         )}
         <span className="spacer" />
+        {l.status === 'applied' && (
+          <a className="tab-link" href={`#/practice/interview?listing=${encodeURIComponent(l.id)}`} title="Likely interview questions for this job, with practice and feedback">
+            Interview prep
+          </a>
+        )}
         {l.status !== 'saved' && <button onClick={() => onStatus(l.id, 'saved')}>Save</button>}
         {l.status !== 'applied' && <button onClick={() => onStatus(l.id, 'applied')}>Applied</button>}
         {l.status !== 'dismissed' && <button onClick={() => onStatus(l.id, 'dismissed')}>Dismiss</button>}
